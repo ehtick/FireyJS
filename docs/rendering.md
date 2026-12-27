@@ -5,6 +5,7 @@ All public factories are named ES module exports. The table lists the smaller im
 | Import | Exports |
 |---|---|
 | `fireyjs/fire` | `createFire`, `firePresets`, `palettes`, `qualities`, `fireDebug` |
+| `fireyjs/outdoor` | `createOutdoorFire`, `outdoorPresets` |
 | `fireyjs/fixtures` | `createFireFixture`, `fixtureNames` |
 | `fireyjs/propulsion` | `createThruster`, `thrusterNames` |
 | `fireyjs/spread` · `fireyjs/area` | `createFireFront` · `createFireArea` |
@@ -21,7 +22,7 @@ Use one copy of Three.js. The declared peer range is `>=0.185.1 <0.189`. Tests u
 
 Keep the relative module assets when you bundle the library. Hearth materials load `src/charcoal.webp`, metal fixtures use `src/steel.webp` and the optional audio worklet loads `src/acoustics.js`. A build tool must preserve `new URL(path, import.meta.url)` references or emit their targets. Serve the result over HTTP on loopback or HTTPS. Only fetch assets from a source that permits texture readback. The wood geometry samples its own charcoal map once to line up deeper cracks with the shader.
 
-**Await** all scene factories. Each returns a handle with `object`, `preset`, `state`, `set(changes)`, `update(seconds)`, `ignite()`, `extinguish()`, `reset()`, `needsFrame` and `dispose()`. Add `object` to your scene. Positions are local metres, Y points up. `update` receives **absolute, non-negative seconds from the effect's start** and returns a live state object. Start at zero even if a host clock has been running for a while. For a predictable replay after changing controls, reset and replay those changes on the same timeline. The state and typed arrays are reused, so copy values you need to retain.
+**Await** all scene factories. Standard fire fixtures return a handle with `object`, `preset`, `state`, `set(changes)`, `update(seconds)`, `ignite()`, `extinguish()`, `reset()`, `needsFrame` and `dispose()`. Add `object` to your scene. Positions are local metres, Y points up. `update` receives **absolute, non-negative seconds from the effect's start** and returns a live state object. Start at zero even if a host clock has been running for a while. For a predictable replay after changing controls, reset and replay those changes on the same timeline. The state and typed arrays are reused, so copy values you need to retain.
 
 After a control edit, schedule one update and render. Continue while `needsFrame` is true or the host camera, lighting or scene changes. On removal call `dispose()` once. It detaches the group and releases owned geometry, materials and texture references. The scene, renderer, clock, supplied audio context and external terrain remain yours.
 
@@ -70,6 +71,62 @@ With this input the shader integrates from the volume entry to the nearer of the
 ### Fixtures and fuel
 
 `createFireFixture({ renderer, preset, burnRate, repeat })` includes the hardware, a local `mount` and the child `fire`. The 17 presets are `campfire`, `embers`, `brazier`, `barrel`, `torch`, `sconce`, `stove`, `spark`, `match`, `lighter`, `candle`, `lamp`, `gas`, `balloon`, `wall`, `dragon` and `magic`. The default `burnRate: 0` holds the fuel for continuous use. Set it between 0 and 40, with 1 advancing one second of thermal time per second. Match, candle, campfire, embers, bowl, barrel and stove expose `state.thermal`. Inspect `state.fuel` and `state.glow` as the wick or timber recedes. On log beds `state.settled` counts the supports that have given way, from 0 to 2. Compare the count on successive forward updates for a contact cue. Relighting exhausted fuel starts a new charge. The lab opts into `repeat` for ignition sparks, balloon pulses and dragon breath.
+
+### Outdoor fires
+
+Open `examples/outdoor.html` in the development server. Choose a scene, scrub to pause or use `?preset=arrow&t=1.24` to frame the impact. The clearing combines a bonfire, a brazier and drifting ash. The example uses balanced quality. Add `&clean` to hide the controls on a paused shot, `&view=close` or `&view=distant` for another camera, and `&quality=preview` for software rendering. The drawing buffer is capped at 960 × 640 in preview, 1920 × 1280 in balanced and 3840 × 2560 in high. The counters include the environment, shadows and any transmission pass.
+
+The example enables soft PCF shadows on the first fire only, using a 256-pixel cube face. The largest stones and trunks cast shadows. Small stone contacts are baked into the procedural ground. The star field, woodland, camera and glow sprites belong to the example. In a host, enable the renderer shadow map and set `effect.light.castShadow` and your receivers explicitly. The light range and intensity have increased since the first outdoor pass. The detailed shed adds a second, dim light for bounce under the eaves. Smoke shading estimates the warm underside from the source power and parcel age. It does not sample the scene shadow map.
+
+```js
+import { createOutdoorFire } from 'fireyjs/outdoor'
+
+const wind = [1.2, 0]
+const torch = await createOutdoorFire({
+  renderer, preset: 'torch', seed: 479, wind,
+  carry(t, out) {
+    out.set(.6 * Math.sin(2 * t), .91 + .04 * Math.sin(8 * t), 0)
+  }
+})
+scene.add(torch.object)
+torch.update(84 / 24)
+torch.update(17 / 24) // jump back to frame 17
+// When finished, call torch.dispose()
+```
+
+The typed entry exports `createOutdoorFire` and `outdoorPresets`. This handle has its own timeline. Call `update(seconds)` with absolute non-negative seconds in any order. The returned state is reused. Read `time`, relative `power`, remaining `fuel` for the bonfire and coal beds, and `settled` for the detailed log supports. The group contains the child `fire` and its point `light`. The top-level effect owns both. Use an integer seed and the same inputs for repeatable frames.
+
+Wind is a live pair of local X and Z velocities in m/s. For animated weather, fill the pair for the requested frame before updating. This path treats that sample as steady over each parcel's flight. The torch additionally samples its path 90 ms earlier to estimate relative air velocity. Write the base position into the supplied vector from time alone. Moving a parent moves the whole effect without adding relative wind.
+
+| Preset | Timeline in local metres and seconds |
+|---|---|
+| `torch` | Starts alight. The default carry path swings and bobs. Supply `carry` for a tracked path. |
+| `brazier` | A three-legged open iron basket ignites at zero and keeps burning. |
+| `bonfire` (default) | Two supports give way as the logs shrink. By 18 s only the bed glows. It cools to dark at 47 s. |
+| `arrow` | Launches at X = −7.2 m. The head embeds at X = 0 on the Y = 0 plane at 1.2 s. The wake separates and a shower leaves the contact. This is a fixed trajectory. |
+| `thatch` | One bundle on the front pitch lights a 40-cell neighbour network. The ends retreat uphill, exposing battens and rafters. The ridge, rear pitch and frame stay in place. Pale smoke and firebrands follow their emission positions. |
+| `embers` | A hot bed releases tumbling ash and glowing fragments into the wind. |
+| `charcoal` | Start directly on the spent bed. Both coal presets cool over 46 s. |
+
+Choose `quality` from `preview`, `balanced` (default) and `high`. Set `far: true` at construction for simplified hardware, preview fire sampling and fewer particles. The distant roof combines four rows per column and the distant log pile shrinks as a unit. `heatHaze: true` adds a moving, procedurally textured transmission mesh above the light. It needs visible opaque detail behind it and can redraw the opaque scene. Far models omit it. All outdoor surface maps are procedural.
+
+#### Outdoor costs
+
+Measured on Linux x86-64, AMD EPYC 9V74, Chromium 156 with ANGLE SwiftShader, Three.js 0.185.1 and antialiased WebGL 2. At 1.7 m eye height, `?preset=night&t=10.456&clean` submitted 633,052 triangles in 66 draws at 1280 × 720. At 864 × 486, preview submitted 409,396 in 66 draws, the far model 128,628 in 25, and balanced with haze 1,131,526 in 110. These include the clearing. Each point shadow can submit its casters in six directions.
+
+The table isolates each effect at 180 × 180 without shadows or haze. We subtracted the ground plane's two triangles and single draw. The camera was 3 m away in Z (4.8 m for the shed). We used seed 6138 and wind [2,0] at 2.1 s, except for the arrow at 1.2 s and bonfire at 10 s. Counts vary with particle visibility. Build is the median of three wall-clock measurements around the awaited factory, disposing between runs. It includes CPU geometry and procedural maps. Shader compilation, first upload and rendering happen later. These measurements do not predict frame rate on a GPU.
+
+| Effect | Balanced triangles | Draws | Build ms | Far triangles | Draws | Build ms |
+|---|---:|---:|---:|---:|---:|---:|
+| Torch | 18,542 | 8 | 189.7 | 56 | 2 | 87.6 |
+| Brazier | 128,540 | 13 | 175.3 | 896 | 4 | 80.5 |
+| Bonfire | 128,206 | 12 | 136.5 | 644 | 3 | 43.8 |
+| Arrow | 452 | 9 | 49.4 | 128 | 5 | 52.3 |
+| Thatch | 47,956 | 12 | 105.7 | 4,264 | 10 | 56.6 |
+| Embers | 116,288 | 12 | 149.7 | 678 | 4 | 1.6 |
+| Charcoal | 115,830 | 10 | 130.0 | 612 | 2 | 1.2 |
+
+Wood ports with `coldStart: true` preheat for 66 ms and build to full power over the first 0.69 s. The fixture bed starts glowing before the flame rises. Early smoke parcels stretch along the draft and cannot predate ignition.
 
 ### Chimney smoke
 
@@ -309,7 +366,7 @@ Capture advances the live solver by (count − 1) × stride steps. It synchronou
 
 The view renders the opaque scene into a linear colour and depth target. Use a standard perspective camera and conventional depth, full viewport, no XR or logarithmic depth. Marching stops softly at the reconstructed surface. A stable substep jitter and four depth-weighted taps reconstruct half resolution. Emission samples the Wien approximation to blackbody radiance at 650, 550 and 450 nm. The temperature front maps to 1290–2630 K for shading. These are artistic calibration points. The solver transports normalized heat. Beer–Lambert attenuation integrates flame and soot along the same ray. A per-channel exposure curve compresses the integrated radiance before composition with the unexposed background. This lets a dense hot region cover the sky while leaving the night dark. The alpha channel of the existing curl texture carries a fine scalar field. Both curl and scalar detail follow the same velocity-advected coordinates, with less vertical stretching in fast updrafts. A separate lighting pass integrates eight samples toward the flame and sky at quarter xy resolution, preserving z slices. The march samples this field with a dynamic iteration bound. The view adds a wide separable bloom. The lab uses the coarsest lighting mip to modulate three moving shadow-casting spot samples and the point light. The standalone point light follows the smoothed fuel feed. Add it and position it explicitly. The vehicle uses a second camera below the road, hiding that surface for the reflection. The reflected scene and gas share the main lighting field and the road selects blurred reflection mips according to wetness.
 
-Two optional view controls affect shading only. Pass `smokeHeight` to `createFluidView` in domain widths above the base. This sets the centre of a soft, locally distorted transition to soot. Without it, smoke depends on the transported soot and temperature alone. The vehicle, house and tree use 0.415, 0.66 and 0.78 respectively. Set `view.growth` between 0 and 1 to reveal the initial front (default 1). The studies ramp from 0.38 to 1 over 1.65 seconds for the car, 1.3 for the house and 0.65 for the oak. When seeking or playing a clip, set this value from the playback clock. Clips omit the live coordinate maps.
+Two optional view controls affect shading only. Pass `smokeHeight` to `createFluidView` in domain widths above the base. This sets the centre of a soft, locally distorted transition to soot. Without it, smoke depends on the transported soot and temperature alone. The vehicle, house and tree use 0.415, 0.66 and 0.78 respectively. Set `view.growth` between 0 and 1 to reveal the initial front (default 1). The studies ramp from 0.08 to 1 over 1.65 seconds for the car, 1.3 for the house and 0.65 for the oak. When seeking or playing a clip, set this value from the playback clock. Live views use the fixed-step simulation age and transported folds to dilute the leading soot. Clips retain the reduced soot injected during ignition but omit live coordinate maps and their view-dependent breakup.
 
 The solver option `ignitionDuration` sets the initial spread time in seconds. Zero (default) starts all vents together. The vehicle, house and tree use 1.54, 1.04 and 0.48 seconds respectively. A positive duration delays fuel and jet momentum in seeded patches across each opening. Crosswise shear and extra cooling aloft weaken the starting vortex during that interval. This runs inside the existing reaction pass. A rewind starts the same sequence again. This global startup interval is independent of later mesh ignition.
 

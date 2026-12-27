@@ -28,6 +28,21 @@
 
 FireyJS is a collection of real-time effects, fixtures and material models for Three.js and FeldenEngine. Use a single flame in your scene, fit a plume to your own nozzle or give fire a patch of ground to spread across. Your application owns the camera, renderer and clock.
 
+## Outdoor fires
+
+[Open the night clearing](https://maxliebscher.github.io/FireyJS/examples/outdoor.html) · [Typed API and capture timing](docs/rendering.md#outdoor-fires)
+
+[![Bonfire, brazier and drifting embers in the moonlit clearing](docs/media/outdoor-clearing.webp)](https://maxliebscher.github.io/FireyJS/examples/outdoor.html?t=10.456)
+
+<p align="center">
+  <a href="https://maxliebscher.github.io/FireyJS/examples/outdoor.html?preset=thatch&amp;t=3.54"><img src="docs/media/outdoor-roof.webp" width="49%" alt="Fire travelling through thatch on the timber shed"></a>
+  <a href="https://maxliebscher.github.io/FireyJS/examples/outdoor.html?preset=arrow&amp;t=.941"><img src="docs/media/outdoor-arrow.webp" width="49%" alt="A burning arrow descending past conifers"></a>
+</p>
+
+[All seven presets at three distances](docs/media/outdoor.webp) · [Visual review](docs/design.md#outdoor-visual-review)
+
+Scrub the timeline to follow a burning arrow into the ground, watch a roof catch or see two log supports collapse. Compare the far models from the same camera and switch heat haze on over the detailed fires.
+
 ## Fire gallery
 
 Every picture opens a live scene. Press **G** to browse the full set in the lab, **H** to hide the console and **M** for synthesized stereo sound. The trailer includes bright welding flashes.

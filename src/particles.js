@@ -76,6 +76,12 @@ const smoke = softContact => `
   float litSide = .42*shoulder+eddy.x*.86+fold.z*.43-.17*soft;
   float light = clamp(.89+litSide-billow*.27,.17,1.54);
   vec3 color = detail.rgb*light + vec3(.034,.041,.067)*max(.0,litSide);
+  if(fyInfo.w>0.0){
+    // A lower shoulder catches the fire. Upper edges see the sky.
+    float scatter=exp(-age*5.7)*max(.0,.84-.61*p.y+eddy.w*.58+fold.x*.27);
+    color=color+vec3(1.48,.46,.094)*scatter*fyInfo.w;
+    billow=billow*(.93+.49*fold.x+.47*eddy.w);
+  }
   if (fyInfo.y == 1.0) { color = vec3(age,1.0-age,0.0); }
   if(phase<0.0){
     // Cool smoke follows a connected filament before breaking into eddies.
@@ -83,6 +89,10 @@ const smoke = softContact => `
     float thread=exp(-lateral*lateral*4.5-2.85*p.y*p.y)*(1.0-smoothstep(.74,1.0,abs(p.y)));
     soft=mix(thread,soft,smoothstep(.32,.89,age));
     billow=mix(.85+fold.w*.44,billow,age);
+  }
+  if(phase>=0.0 && fyInfo.x>0.0){
+    float strand=p.x+eddy.y*.76+fold.x*.22;
+    soft=soft*mix(1.0,.19+1.47*exp(-strand*strand*8.0),fyInfo.x*(1.0-smoothstep(.04,.31,age)));
   }
   float opacity=1.0-exp(-detail.w*soft*billow*1.17);
   ${softContact?`
@@ -140,7 +150,9 @@ export async function makeCloud({ renderer, capacity, soot = false, sceneDepth, 
     bound = Math.max(bound,Math.abs(x),Math.abs(y),Math.abs(z),Math.abs(x2),Math.abs(y2),Math.abs(z2),width,height)
     count++
   }
-  function commit(debug = 0) {
+  function commit(debug = 0,filaments=0,light=0) {
+    fyInfo.w=light
+    fyInfo.x=filaments
     fyInfo.y = debug === 6 ? 1 : 0
     mesh.visible = count > 0 && (debug === 0 || debug === 6)
     if (mesh.visible) {
@@ -308,7 +320,7 @@ export async function createParticles({renderer, seed, profile, tier, preset,spa
   }
   function update(t, ports, state, debug, burst, since, relit, cutPower) {
     const { windX,windZ,power,palette,ash,soot } = state
-    air.begin(t,windX,windZ)
+    air.begin(state.instantWind?0:t,windX,windZ)
     const clock = t*profile.speed
     const end = ports.length ? n+m : 0
     state.fracture=null
@@ -447,7 +459,11 @@ export async function createParticles({renderer, seed, profile, tier, preset,spa
         const draft=air.over(travel)
         const carry=cutPower*(1-smooth(travel,travel+.4,since))*(1-smooth(.92,2.1,since))
         const sent=state.supply==null?power:state.supply*jetSupply(preset,t-travel-.218)
-        const fresh=sent*smooth(travel*.63,travel*.63+.25,relit)
+        // A parcel cannot predate ignition. The first fuel produces
+        // narrow filaments which unravel on their own travel clock.
+        const born=relit-travel
+        const fresh=sent*(coals?smooth(.045,.34,born):smooth(travel*.63,travel*.63+.25,relit))
+        const thread=coals?(1-smooth(.16,.88,born))*(1-smooth(.18,.57,age)):0
         const amount=soot*p.gain*Math.max(carry,fresh)
         if (amount <= .001) continue
         const near = kind==='wick'||kind==='arc'
@@ -474,12 +490,16 @@ export async function createParticles({renderer, seed, profile, tier, preset,spa
         const shade = near?.35:wild?.058:coals?.081:.14
         const roll=.86+.28*Math.sin((t-travel)*2.12+turn*.28)
         const alpha = smooth(0,coals?.139:.18,age)*(1-smooth(.32,1,age))*amount*(wild?.91:coals?.71*roll:.64)/tier.particles
-        vapor.put(x-lag,y,z,x-lag,y,z,width,width*(1.12+d*.44),
+        // Align the long axis with the rising parcel, including crosswind.
+        const span=thread*width*.33
+        const leanX=span*(draft.x*drift+p.tiltX)*1.52
+        const leanZ=span*(draft.z*drift+p.tiltZ)*1.35
+        vapor.put(x-lag+leanX,y+span,z+leanZ,x-lag-leanX,y-span,z-leanZ,width*(1-.69*thread),width*(1.12+d*.44+.38*thread),
           shade+warm*.54,shade*1.06+warm*.14,shade*1.17+warm*.031,alpha,age,a*10+.618*(epoch%91+91))
       }
     }
     sparks?.commit(debug)
-    vapor?.commit(debug)
+    vapor?.commit(debug,coals?1-smooth(.61,1.9,relit):0,state.underlight?power*state.radiance:0)
   }
   return { sparks,vapor,update,dispose() { sparks?.dispose(); vapor?.dispose() } }
 }

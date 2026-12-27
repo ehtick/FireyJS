@@ -56,7 +56,7 @@ uniform highp sampler3D curlMap;
 uniform mat4 rays;
 uniform vec3 eye,origin;
 uniform vec2 resolution;
-uniform float edge,temperatureScale,blend,ds,smokeHeight,growth;
+uniform float edge,temperatureScale,blend,ds,smokeHeight,growth,plumeAge;
 uniform int limit;
 out vec4 result;
 // Wien radiance at 650, 550 and 450 nm, relative to red at 2570 K.
@@ -121,7 +121,15 @@ void main(){
     float soot=suspension*(1.-burning)*smoothstep(.025,.16,suspension)*(.27+3.1*aged);
     vec3 l=field(illumination,q).xyz;
     vec3 scatter=vec3(.009,.006,.005)*l.y+vec3(.135,.021,.002)*l.x*l.z*(1.-.76*aged);
-    float extinction=soot*(42.*growth*growth);
+    // Gate the first soot by folds transported with the gas, so the
+    // starting vortex never reads as one opaque sphere.
+    float young=1.-smoothstep(.25,1.,growth);
+    float threads=smoothstep(.04,.41,fold);
+    float arrival=plumeAge-.95*clamp(p.y,0.,1.4)+.47*fold;
+    float veil=mix(.003+.27*threads*threads,1.,smoothstep(1.15,2.14,arrival));
+    float extinction=soot*42.*growth*growth*veil;
+    burning*=mix(1.,.14+.86*threads,young);
+    hot*=smoothstep(.08,.56,growth);
     float fire=burning*(10.+26.*hot);
     float density=extinction+fire;
     float opacity=1.-exp(-density*ds*fade);
@@ -189,7 +197,7 @@ export function createFluidView(renderer,fire,{origin=new Vector3(),edge=1,smoke
   light.texture.generateMipmaps=true
   light.texture.minFilter=LinearMipmapLinearFilter
   const noise=eddies()
-  const u={smokeHeight:{value:Math.min(smokeHeight,fire.h/fire.n+1)},growth:{value:1},
+  const u={plumeAge:{value:3},smokeHeight:{value:Math.min(smokeHeight,fire.h/fire.n+1)},growth:{value:1},
     temperatureScale:{value:fire.temperatureScale??1},eye:{value:new Vector3()},origin:{value:origin},edge:{value:edge},gas:{value:null},
     coordA:{value:null},coordB:{value:null},blend:{value:0},curlMap:{value:noise},
     ds:{value:1/fire.samples},limit:{value:3*fire.samples},taps:{value:8},stride:{value:stride},illumination:{value:light.texture},
@@ -224,6 +232,7 @@ export function createFluidView(renderer,fire,{origin=new Vector3(),edge=1,smoke
       if(mirror)await composite.compile(renderer,medium)
     },
     render(scene,camera,reuseLight=false){
+      u.plumeAge.value=fire.age??5
       const prev=renderer.getRenderTarget()
       const {medium,sceneMap,blurX,blurY}=reuseLight?secondary:primary
       const w=prev?.width??renderer.domElement.width,h=prev?.height??renderer.domElement.height
